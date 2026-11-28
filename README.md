@@ -1,5 +1,9 @@
 # litellm skills
 
+<!-- yarkr:badges:start -->
+[![Indexed on Yarkr](https://api.yarkr.com/functions/v1/api/api/v1/badges/repos/BerriAI/litellm-skills/version.svg)](https://yarkr.com/arks/berriai/litellm-skills)
+<!-- yarkr:badges:end -->
+
 [Agent Skills](https://agentskills.io) for managing live LiteLLM proxy deployments. Requires `curl`.
 
 ## Install
@@ -7,6 +11,40 @@
 ```bash
 curl -fsSL https://raw.githubusercontent.com/BerriAI/litellm-skills/main/install.sh | sh
 ```
+
+<!-- yarkr:install:start -->
+## Install with Yarkr
+
+This repo is indexed on [Yarkr](https://yarkr.com/arks/berriai/litellm-skills) as the ark [berriai/litellm-skills](https://yarkr.com/arks/berriai/litellm-skills), so its skills install into Claude Code, Codex, Cursor and other agent harnesses with one command.
+
+### CLI
+
+Install the whole ark, which Yarkr keeps equal to this repo:
+
+```bash
+npx yarkr-cli sync berriai/litellm-skills
+```
+
+Or add individual skills:
+
+```bash
+npx yarkr-cli add skill:berriai/litellm-skills/add-agent
+npx yarkr-cli add skill:berriai/litellm-skills/add-key
+npx yarkr-cli add skill:berriai/litellm-skills/add-mcp
+```
+
+No Node.js? `curl -fsSL https://yarkr.com/install.sh | sh` (macOS, Linux) or `irm https://yarkr.com/install.ps1 | iex` (Windows PowerShell) installs `yarkr` as a standalone binary; then type `yarkr` in place of `npx yarkr-cli`.
+
+### MCP
+
+Connect your agent to the ark over MCP:
+
+```bash
+npx yarkr-cli mcp add berriai/litellm-skills
+```
+
+Or point any MCP client at `https://api.yarkr.com/functions/v1/api/mcp/o/berriai/litellm-skills`.
+<!-- yarkr:install:end -->
 
 ## Skills
 

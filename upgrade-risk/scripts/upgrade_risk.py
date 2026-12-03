@@ -53,6 +53,13 @@ def redact(value, key=""):
     return value
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would forward the admin key header to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class Proxy:
     def __init__(self, base_url, api_key):
         self.base_url = base_url.rstrip("/")
@@ -61,8 +68,10 @@ class Proxy:
 
     def get(self, path, params=None):
         url = self.base_url + path + ("?" + urllib.parse.urlencode(params) if params else "")
+        request = urllib.request.Request(url, headers={"User-Agent": "litellm-upgrade-risk", **self.headers})
         try:
-            return http_json(url, self.headers)
+            with urllib.request.build_opener(NoRedirect).open(request, timeout=60) as response:
+                return json.load(response)
         except urllib.error.HTTPError as error:
             self.unavailable[path] = f"HTTP {error.code}"
         except (urllib.error.URLError, ValueError, TimeoutError) as error:

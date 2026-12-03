@@ -63,6 +63,11 @@ curl -fsSL https://raw.githubusercontent.com/BerriAI/litellm-skills/main/install
 |-------|-------------|
 | [`view-usage`](view-usage/) | Query daily spend and token activity by user, team, org, or model. |
 
+### Upgrades
+| Skill | Description |
+|-------|-------------|
+| [`upgrade-risk`](upgrade-risk/) | Check what a version upgrade or config change breaks for this deployment, from its config, traffic, the release notes and the migrations. Read-only. Also needs `git` and `python3`. |
+
 ## Requirements
 
 - `curl` installed

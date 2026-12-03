@@ -10,10 +10,10 @@ description: >
   "what breaks if I go to X", "what changes if I set Y in my config", or wants
   a pre-upgrade checklist.
 license: MIT
-compatibility: Requires curl, git and python3.
+compatibility: Requires curl, git and python3. psql is optional, for reading settings stored in the database.
 metadata:
   author: BerriAI
-  version: "1.0"
+  version: "1.1"
 allowed-tools: Bash(curl:*) Bash(python3:*) Bash(git:*) Read Grep
 ---
 
@@ -31,10 +31,16 @@ SKILL_DIR=~/.claude/skills/upgrade-risk
 
 If either variable is unset, ask the user to export it in their shell. Do not ask them to paste the key into the chat.
 
+Settings saved from the Admin UI or the API live in the proxy's database, not in config.yaml. The profile reads most of them through the API. To read all of them, ask the user to also export a read-only connection string for the proxy's Postgres database. This needs `psql` on the machine.
+
+```bash
+export LITELLM_DATABASE_URL=postgresql://readonly_user:...@db-host:5432/litellm   # optional
+```
+
 ## Ask the user
 
 1. **The change**: a target version (for example `1.110.0`), a config change (for example "switch `langfuse` to `langfuse_otel`", or a YAML diff), or both.
-2. **Their config.yaml and Helm values**, if they can share them with secrets removed. The API does not expose `general_settings`, `litellm_settings`, environment variables or deployment details, so without these files the check is weaker. Say so in the report.
+2. **Their config.yaml and Helm values**, if they can share them with secrets removed. The API exposes only part of `general_settings` and none of `litellm_settings`, environment variables or deployment details, so without these files the check is weaker. Say so in the report.
 3. **Traffic window** in days (default 30).
 
 ## Step 1: Profile the deployment
@@ -44,6 +50,15 @@ python3 $SKILL_DIR/scripts/upgrade_risk.py profile --days 30
 ```
 
 The output has the running `version`, database and cache state, callbacks, models (with provider and non-secret parameter names), guardrails, MCP servers, router and cache settings, and `traffic`: request and failure counts per endpoint, provider, model group, MCP server and guardrail. Credential values, URLs and hostnames come back as `<redacted>`.
+
+The proxy merges config.yaml with settings stored in its database, and the profile shows the merged result:
+
+- `models`, `config_callbacks`, `guardrails`, `mcp_servers`, `settings` and `db_objects` (credentials, agents, vector stores, search tools, prompts, policies) include entries that exist only in the database
+- `general_settings` lists each value the API exposes with its `source`: `db` or `config.yaml`. A setting can be set in both places, so a config.yaml change may not take effect while a database value overrides it, and the reverse
+- `pass_through_endpoints` lists each custom route and its `source`
+- `db_config` is the `LiteLLM_Config` table read directly: every `general_settings`, `litellm_settings` and `router_settings` value saved in the database, and the names of stored environment variables. It needs `LITELLM_DATABASE_URL`. If it says `skipped` or `error`, list database-only `litellm_settings` and `general_settings` as an unknown in the report
+
+Never assume the user's config.yaml is the whole configuration. When a setting appears in `db_config` or with `source: db`, use that value, and tell the user it lives in the database.
 
 `unavailable` lists the endpoints this proxy version did not serve. Treat each one as an unknown, never as "not used". If `version` is null, ask the user for the exact version (image tag or `pip show litellm`). Do not guess it.
 

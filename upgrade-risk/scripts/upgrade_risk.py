@@ -23,7 +23,16 @@ import urllib.request
 DOCS_REPO = "BerriAI/litellm-docs"
 CODE_REPO = "BerriAI/litellm"
 MIGRATIONS_DIR = "litellm-proxy-extras/litellm_proxy_extras/migrations"
-SECRET_KEY = re.compile(r"key|secret|token|password|credential|auth|dsn|connection|url|api_base|host", re.I)
+SECRET_KEY = re.compile(r"key|secret|token|password|credential|auth|dsn|connection|url|api_base|host|header|cookie|query", re.I)
+SECRET_VALUE = re.compile(r"://|^(sk|pk|xox.|gh.)[-_]|\b\d{1,3}(\.\d{1,3}){3}\b|^Bearer ", re.I)
+DB_OBJECTS = {
+    "credentials": "/credentials",
+    "agents": "/v1/agents",
+    "vector_stores": "/vector_store/list",
+    "search_tools": "/search_tools/list",
+    "prompts": "/prompts/list",
+    "policies": "/policies/list",
+}
 BLOCK = re.compile(r"^:::(danger|warning|caution)[^\n]*\n(.*?)^:::\s*$", re.S | re.M)
 TOP_N = 25
 
@@ -45,10 +54,10 @@ def clean_version(version):
 
 def redact(value, key=""):
     if isinstance(value, dict):
-        return {k: redact(v, k) for k, v in value.items()}
+        return {k: redact(v, key if SECRET_KEY.search(key) else k) for k, v in value.items()}
     if isinstance(value, list):
         return [redact(v, key) for v in value]
-    if isinstance(value, str) and SECRET_KEY.search(key):
+    if isinstance(value, str) and (SECRET_KEY.search(key) or SECRET_VALUE.search(value)):
         return "os.environ/..." if value.startswith("os.environ/") else "<redacted>"
     return value
 
@@ -151,7 +160,8 @@ def callbacks(proxy):
 
 def names(data, keys):
     items = data if isinstance(data, list) else next((data[k] for k in keys if isinstance(data.get(k), list)), [])
-    return sorted({str(next((i[k] for k in ("guardrail_name", "server_name", "alias", "name") if i.get(k)), "?")) for i in items})
+    labels = ("guardrail_name", "server_name", "credential_name", "agent_name", "vector_store_name", "search_tool_name", "policy_name", "prompt_id", "alias", "name")
+    return sorted({str(next((i[k] for k in labels if i.get(k)), "?")) for i in items if isinstance(i, dict)})
 
 
 def set_values(data):
@@ -161,6 +171,66 @@ def set_values(data):
         if field.get("field_value") not in (None, "", [], {}):
             values.setdefault(field.get("field_name"), field["field_value"])
     return redact(values)
+
+
+def general_settings(proxy):
+    """general_settings the proxy resolved from config.yaml and the database, with where each value came from."""
+    fields = proxy.get("/config/list", {"config_type": "general_settings"})
+    if not isinstance(fields, list):
+        return None
+    result = {}
+    for field in fields:
+        name, source = field.get("field_name"), field.get("source") or ("db" if field.get("stored_in_db") else None)
+        if not source or source == "unset" or name == "pass_through_endpoints":
+            continue
+        result[name] = {"value": redact(field.get("field_value"), name), "source": "config.yaml" if source == "config" else source}
+    return result
+
+
+def pass_through(proxy):
+    data = proxy.get("/config/pass_through_endpoint")
+    if data is None:
+        return None
+    return [
+        {"path": e.get("path"), "source": "config.yaml" if e.get("is_from_config") else "db"}
+        for e in data.get("endpoints") or []
+    ]
+
+
+def db_config():
+    """Settings saved from the Admin UI or API live in the LiteLLM_Config table, not in config.yaml."""
+    url = os.environ.get("LITELLM_DATABASE_URL")
+    if not url:
+        return {"skipped": "LITELLM_DATABASE_URL is not set, so settings stored only in the database were not read directly"}
+    parts = urllib.parse.urlsplit(url)
+    query = dict(urllib.parse.parse_qsl(parts.query))
+    options = "-c default_transaction_read_only=on"
+    if re.fullmatch(r"\w+", query.get("schema", "")):
+        options += f" -c search_path={query['schema']}"
+    env = {
+        **os.environ,
+        "PGHOST": parts.hostname or "",
+        "PGPORT": str(parts.port or 5432),
+        "PGUSER": urllib.parse.unquote(parts.username or ""),
+        "PGPASSWORD": urllib.parse.unquote(parts.password or ""),
+        "PGDATABASE": parts.path.lstrip("/"),
+        "PGOPTIONS": options,
+        "PGCONNECT_TIMEOUT": "15",
+        **({"PGSSLMODE": query["sslmode"]} if "sslmode" in query else {}),
+    }
+    sql = """select coalesce(json_object_agg(param_name, param_value), '{}') from "LiteLLM_Config" """
+    try:
+        result = subprocess.run(("psql", "-XAtq", "-c", sql), env=env, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {"error": f"could not run psql: {type(error).__name__}"}
+    if result.returncode != 0:
+        return {"error": "psql could not read LiteLLM_Config. Check LITELLM_DATABASE_URL and that the user can SELECT"}
+    rows = json.loads(result.stdout or "{}")
+    variables = rows.pop("environment_variables", None)
+    sections = redact(rows)
+    if isinstance(variables, dict):
+        sections["environment_variables"] = sorted(variables)
+    return sections
 
 
 def profile(args):
@@ -190,6 +260,14 @@ def profile(args):
         "guardrails": names(guardrails, ("guardrails",)) if guardrails is not None else None,
         "mcp_servers": names(mcp, ("data", "servers")) if mcp is not None else None,
         "settings": settings,
+        "general_settings": general_settings(proxy),
+        "pass_through_endpoints": pass_through(proxy),
+        "db_objects": {
+            name: names(data, ("data", "credentials", "agents", "search_tools", "prompts", "policies"))
+            for name, path in DB_OBJECTS.items()
+            if (data := proxy.get(path)) is not None
+        },
+        "db_config": db_config(),
         "traffic": traffic(proxy, args.days),
         "unavailable": proxy.unavailable,
     }

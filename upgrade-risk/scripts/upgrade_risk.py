@@ -23,7 +23,7 @@ import urllib.request
 DOCS_REPO = "BerriAI/litellm-docs"
 CODE_REPO = "BerriAI/litellm"
 MIGRATIONS_DIR = "litellm-proxy-extras/litellm_proxy_extras/migrations"
-SECRET_KEY = re.compile(r"key|secret|token|password|credential|auth|dsn|connection|url|api_base|host", re.I)
+SECRET_KEY = re.compile(r"key|secret|token|password|credential|auth|dsn|connection|url|api_base|host|header|cookie|query", re.I)
 SECRET_VALUE = re.compile(r"://|^(sk|pk|xox.|gh.)[-_]|\b\d{1,3}(\.\d{1,3}){3}\b|^Bearer ", re.I)
 DB_OBJECTS = {
     "credentials": "/credentials",
@@ -54,7 +54,7 @@ def clean_version(version):
 
 def redact(value, key=""):
     if isinstance(value, dict):
-        return {k: redact(v, k) for k, v in value.items()}
+        return {k: redact(v, key if SECRET_KEY.search(key) else k) for k, v in value.items()}
     if isinstance(value, list):
         return [redact(v, key) for v in value]
     if isinstance(value, str) and (SECRET_KEY.search(key) or SECRET_VALUE.search(value)):

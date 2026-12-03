@@ -183,7 +183,7 @@ def general_settings(proxy):
         name, source = field.get("field_name"), field.get("source") or ("db" if field.get("stored_in_db") else None)
         if not source or source == "unset" or name == "pass_through_endpoints":
             continue
-        result[name] = {"value": redact(field.get("field_value"), name), "source": source}
+        result[name] = {"value": redact(field.get("field_value"), name), "source": "config.yaml" if source == "config" else source}
     return result
 
 

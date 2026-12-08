@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect the facts an upgrade risk check needs. Standard library only.
+"""Collect facts for an upgrade risk check and preview supported local config edits.
 
   upgrade_risk.py profile --days 30          what the proxy runs today and what traffic it served
   upgrade_risk.py notes --from 1.106.0 --to 1.110.0 --out ./upgrade-risk-notes
@@ -19,6 +19,8 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+
+from config_migration import migrate_config
 
 DOCS_REPO = "BerriAI/litellm-docs"
 CODE_REPO = "BerriAI/litellm"
@@ -197,7 +199,7 @@ def pass_through(proxy):
     ]
 
 
-def db_config():
+def read_db_config():
     """Settings saved from the Admin UI or API live in the LiteLLM_Config table, not in config.yaml."""
     url = os.environ.get("LITELLM_DATABASE_URL")
     if not url:
@@ -231,6 +233,10 @@ def db_config():
     if isinstance(variables, dict):
         sections["environment_variables"] = sorted(variables)
     return sections
+
+
+def db_config(args):
+    print(json.dumps(read_db_config(), indent=2))
 
 
 def profile(args):
@@ -267,7 +273,7 @@ def profile(args):
             for name, path in DB_OBJECTS.items()
             if (data := proxy.get(path)) is not None
         },
-        "db_config": db_config(),
+        "db_config": read_db_config(),
         "traffic": traffic(proxy, args.days),
         "unavailable": proxy.unavailable,
     }
@@ -347,11 +353,19 @@ def main():
     profile_parser = commands.add_parser("profile")
     profile_parser.add_argument("--days", type=int, default=30)
     profile_parser.set_defaults(run=profile)
+    commands.add_parser("db-config", help="read settings stored in Postgres").set_defaults(run=db_config)
     notes_parser = commands.add_parser("notes")
     notes_parser.add_argument("--from", dest="from_version", required=True)
     notes_parser.add_argument("--to", dest="to_version", required=True)
     notes_parser.add_argument("--out", default="./upgrade-risk-notes")
     notes_parser.set_defaults(run=notes)
+    migration_parser = commands.add_parser("migrate-config", help="preview or write a local config copy")
+    migration_parser.add_argument("--config", required=True, help="local source config.yaml")
+    migration_parser.add_argument("--out", required=True, help="path for a new config copy")
+    migration_parser.add_argument("--from", dest="from_version", required=True)
+    migration_parser.add_argument("--to", dest="to_version", required=True)
+    migration_parser.add_argument("--approve", help="approval digest from a reviewed preview")
+    migration_parser.set_defaults(run=migrate_config)
     args = parser.parse_args()
     args.run(args)
 

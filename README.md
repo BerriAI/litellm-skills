@@ -66,7 +66,7 @@ curl -fsSL https://raw.githubusercontent.com/BerriAI/litellm-skills/main/install
 ### Upgrades
 | Skill | Description |
 |-------|-------------|
-| [`upgrade-risk`](upgrade-risk/) | Check what a version upgrade or config change breaks for this deployment, from its config, traffic, the release notes and the migrations. Read-only. Also needs `git` and `python3`. |
+| [`upgrade-risk`](upgrade-risk/) | Check release notes and migrations against your config, database settings, and traffic. Get manual steps and approve supported edits to a separate config copy. Also needs `git` and `python3`. |
 
 ## Requirements
 
